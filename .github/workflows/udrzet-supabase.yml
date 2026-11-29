@@ -1,0 +1,22 @@
+# Supabase uspí projekt zdarma po týdnu bez aktivity. Tahle úloha ho každé 3 dny "pošťouchne".
+name: Udržet Supabase vzhůru
+on:
+  schedule:
+    - cron: '17 4 */3 * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dotaz do databáze
+        run: |
+          curl -fsS -X POST "https://ojkrqvsavkslnpluobok.supabase.co/rest/v1/rpc/ping" \
+            -H "apikey: sb_publishable_ufCLsd5k12G99xM9xlBiYw_pfX_87KG" \
+            -H "Content-Type: application/json" -d '{}'
+      # GitHub vypíná plánované úlohy v repozitáři bez aktivity po 60 dnech; tímto se úloha drží zapnutá.
+      - name: Ponechat úlohu zapnutou
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/udrzet-supabase.yml/enable"
