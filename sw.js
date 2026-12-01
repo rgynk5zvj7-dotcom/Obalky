@@ -1,5 +1,5 @@
 // Offline mezipaměť appky. Při změně souborů zvyš VERZE.
-const VERZE = 'obalky-v5';
+const VERZE = 'obalky-v6';
 const SOUBORY = ['./', 'index.html', 'app.js', 'vendor/supabase-2.119.0.js', 'manifest.webmanifest',
   'ikony/apple-touch-icon.png', 'ikony/ikona-192.png', 'ikony/ikona-512.png'];
 

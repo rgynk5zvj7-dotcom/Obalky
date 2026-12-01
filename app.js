@@ -434,6 +434,11 @@ function htmlHeslo() {
 }
 
 // nastavení obálek: pracuje nad konceptem, uloží se najednou
+const radekPridelu = (id, M = aktualniMesic()) => data.pridely.find(p => p.obalka_id === id && p.mesic === M);
+function pridelTedLisi(o) {
+  const r = radekPridelu(o.id);
+  return r && !o.archivovana && r.castka !== parseKc(o.pridel) ? `<small class="ted">Tento měsíc zatím ${kc(r.castka)} Kč, uložením se srovná.</small>` : '';
+}
 function htmlObalky() {
   if (!koncept) {
     koncept = [...data.obalky].sort((a, b) => (a.archivovana - b.archivovana) || a.poradi - b.poradi).map(o => ({ ...o }));
@@ -443,13 +448,13 @@ function htmlObalky() {
   const karta = (o, i) => `<div class="ecard${o.archivovana ? ' arch' : ''}" data-i="${i}">
       <div class="full">${ikonaSvg(o.ikona)}<input class="inp" data-f="nazev" value="${esc(o.nazev)}" placeholder="Název obálky" maxlength="40" aria-label="Název"></div>
       <label>Ikona<select class="sel" data-f="ikona">${moznostiIkon(o.ikona)}</select></label>
-      <label>Měsíční příděl (Kč)<input class="inp num" data-f="pridel" inputmode="numeric" value="${o.pridel}"></label>
+      <label>Měsíční příděl (Kč)<input class="inp num" data-f="pridel" inputmode="numeric" value="${o.pridel}">${pridelTedLisi(o)}</label>
       <label>Počáteční stav (Kč)<input class="inp num" data-f="pocatecni" inputmode="numeric" value="${o.pocatecni}"></label>
       <div class="tools">${o.archivovana
         ? '<button class="btn plain small" type="button" data-akce="obnovit">Obnovit</button>'
         : '<button class="btn plain small" type="button" data-akce="nahoru" aria-label="Posunout výš">↑</button><button class="btn plain small" type="button" data-akce="dolu" aria-label="Posunout níž">↓</button><button class="btn plain small" type="button" data-akce="archivovat">Archivovat</button>'}</div>
     </div>`;
-  return `<p class="hint">Pořadí je i pořadí dlaždic. Archivovaná obálka zmizí z hlavní obrazovky, historie zůstane. Počáteční stav je, kolik bylo v obálce na začátku; pozdější opravy dělej přes Opravit zůstatek.</p>
+  return `<p class="hint">Pořadí je i pořadí dlaždic. Archivovaná obálka zmizí z hlavní obrazovky, historie zůstane. Měsíční příděl platí od tohoto měsíce dál. Počáteční stav je, kolik bylo v obálce na začátku; pozdější opravy dělej přes Opravit zůstatek.</p>
   <div class="list" id="karty">${koncept.map(karta).join('')}</div>
   <p class="err" id="ferr" hidden></p>
   <div class="actions"><button class="btn plain" type="button" data-akce="pridat">Přidat obálku</button><button class="btn" type="button" data-akce="ulozit">Uložit změny</button></div>`;
@@ -473,10 +478,10 @@ function ulozitObalky() {
     if (!puvodni) { ops.push({ a: 'upsert', t: 'obalky', row: { ...o } }); continue; }
     if (!obalkaPodle(o.id)) continue; // mezitím smazaná
     const row = {}; POLE.forEach(f => { if (o[f] !== puvodni[f]) row[f] = o[f]; });
-    if (!Object.keys(row).length) continue;
-    ops.push({ a: 'update', t: 'obalky', match: { id: o.id }, row });
-    // změna přídělu platí už pro tento měsíc, ne až od dalšího
-    if ('pridel' in row) ops.push({ a: 'upsert', t: 'pridely', row: { obalka_id: o.id, mesic: M, castka: row.pridel } });
+    if (Object.keys(row).length) ops.push({ a: 'update', t: 'obalky', match: { id: o.id }, row });
+    // příděl z nastavení platí i pro tento měsíc: srovnat uložený příděl měsíce, pokud se liší
+    const r = radekPridelu(o.id, M);
+    if (r && !o.archivovana && r.castka !== o.pridel) ops.push({ a: 'upsert', t: 'pridely', row: { obalka_id: o.id, mesic: M, castka: o.pridel } });
   }
   koncept = null; konceptPuvodni = {};
   if (!ops.length) { ukazToast('Beze změny', null); vykresliList(); return; }
