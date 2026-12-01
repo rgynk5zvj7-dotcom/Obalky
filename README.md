@@ -46,7 +46,10 @@ se nastaví znovu v Supabase (*Authentication → Users → … → Reset passwo
 ## Jak to počítá
 - **Zůstatek obálky** = počáteční stav + příděly všech měsíců − útraty ± přesuny a korekce.
   Přebytek i mínus se přelévají do dalšího měsíce.
-- **„z X Kč“ a čára** = kolik bylo k dispozici na začátku tohoto měsíce (zůstatek + nový příděl).
+- **„z X Kč“ a čára** = kolik bylo k dispozici na začátku tohoto měsíce (zůstatek + nový příděl)
+  plus co během měsíce do obálky přibylo (přesun, korekce). Čára tak nikdy nepřeleze 100 %.
+- **Kde se co mění:** měsíční příděl jen v *Nastavení obálek* (platí od tohoto měsíce dál);
+  jednorázové peníze navíc *Přesunem* z jiné obálky nebo přes *Opravit zůstatek*.
 - **Barva čáry:** zelená nad 50 %, oranžová 20–50 %, červená pod 20 % a v mínusu
   (`ZELENA_OD`, `CERVENA_POD` v `app.js`).
 - Zápisy se ukládají nejdřív do telefonu a odešlou se, jakmile je připojení.
