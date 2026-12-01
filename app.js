@@ -280,7 +280,7 @@ const menu = $('menu'), menuBtn = $('menuBtn'), sheet = $('sheet'), sheetBody = 
 let pohled = null, filtr = '', presunZ = '', koncept = null;
 const NADPISY = {
   historie: 'Historie zápisů', presun: 'Přesunout mezi obálkami', zustatky: 'Opravit zůstatek', pridely: 'Příděly tohoto měsíce',
-  prehled: 'Přehled minulého měsíce', ucet: 'Kontrola proti účtu', obalky: 'Nastavení obálek',
+  prehled: 'Přehled minulého měsíce', ucet: 'Kontrola proti účtu', obalky: 'Nastavení obálek', heslo: 'Změnit heslo',
 };
 function zavritMenu() { menu.hidden = true; menuBtn.setAttribute('aria-expanded', 'false'); }
 menuBtn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; menuBtn.setAttribute('aria-expanded', String(!menu.hidden)); });
@@ -303,7 +303,7 @@ function vykresliList() {
   $('sheetTitle').textContent = NADPISY[pohled];
   sheetBody.innerHTML = ({
     historie: htmlHistorie, presun: htmlPresun, zustatky: () => htmlFormular('zustatky'), pridely: () => htmlFormular('pridely'),
-    prehled: htmlPrehled, ucet: htmlUcet, obalky: htmlObalky,
+    prehled: htmlPrehled, ucet: htmlUcet, obalky: htmlObalky, heslo: htmlHeslo,
   })[pohled]();
   if (pohled === 'pridely') souhrnPridelu();
   if (pohled === 'ucet') prepocitatUcet();
@@ -409,6 +409,17 @@ function prepocitatUcet() {
       : 'V obálkách je víc, než je na účtu. Nejspíš chybí nějaký zápis útraty.'}</p></div>`;
   }
   $('ucetVysledek').innerHTML = html;
+}
+
+function htmlHeslo() {
+  return `<p class="hint">Nové heslo musí mít aspoň 6 znaků. Klíčenka na iPhonu ti ho nabídne uložit.</p>
+  <form id="fHeslo" class="stack" novalidate>
+    <input type="email" autocomplete="username" value="${esc(jaEmail)}" hidden>
+    <label>Nové heslo<input class="inp" type="password" name="h1" autocomplete="new-password"></label>
+    <label>Znovu pro kontrolu<input class="inp" type="password" name="h2" autocomplete="new-password"></label>
+    <button class="btn" type="submit">Změnit heslo</button>
+    <p class="err" id="ferr" hidden></p>
+  </form>`;
 }
 
 // nastavení obálek: pracuje nad konceptem, uloží se najednou
@@ -521,6 +532,16 @@ sheetBody.addEventListener('submit', e => {
     vykresliList();
     return;
   }
+  if (f.id === 'fHeslo') {
+    const h1 = f.elements.h1.value, h2 = f.elements.h2.value;
+    if (h1.length < 6) return chyba('Heslo musí mít aspoň 6 znaků.');
+    if (h1 !== h2) return chyba('Hesla se neshodují.');
+    sb.auth.updateUser({ password: h1 }).then(({ error }) => {
+      if (error) return chyba(jeSitova(error) ? 'Změna hesla potřebuje připojení k internetu.' : error.message);
+      pohled = null; sheet.hidden = true; ukazToast('Heslo změněno', null);
+    });
+    return;
+  }
   if (f.id === 'fPresun') {
     const z = f.elements.z.value, d = f.elements.do.value, v = parseKc(f.elements.castka.value);
     if (!z || !d) return chyba('Vyber obě obálky.');
@@ -568,40 +589,27 @@ function zkontrolujNovyMesic() {
 
 // ---------- přihlášení ----------
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
-let loginEmail = '';
-function ukazLogin(krok) {
+let jaEmail = '';
+function ukazLogin() {
   $('app').hidden = true; $('login').hidden = false; $('loginErr').hidden = true;
-  const kod = krok === 'kod';
-  $('kod').hidden = !kod; $('loginZpet').hidden = !kod; $('email').hidden = kod;
-  $('loginBtn').textContent = kod ? 'Přihlásit' : 'Poslat kód';
-  $('loginText').textContent = kod ? `Poslali jsme kód na ${loginEmail}. Opiš ho sem.` : 'Zadej svůj e-mail. Pošleme ti jednorázový kód.';
-  (kod ? $('kod') : $('email')).focus();
+  $('email').focus();
 }
-$('loginZpet').addEventListener('click', () => ukazLogin('email'));
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
   const btn = $('loginBtn'), chyba = t => { $('loginErr').textContent = t; $('loginErr').hidden = false; };
+  const email = $('email').value.trim().toLowerCase(), heslo = $('heslo').value;
+  if (!/^\S+@\S+\.\S+$/.test(email)) return chyba('Zadej platný e-mail.');
+  if (!heslo) return chyba('Zadej heslo.');
   btn.disabled = true;
   try {
-    if ($('kod').hidden) {
-      loginEmail = $('email').value.trim().toLowerCase();
-      if (!/^\S+@\S+\.\S+$/.test(loginEmail)) return chyba('Zadej platný e-mail.');
-      const { error } = await sb.auth.signInWithOtp({ email: loginEmail, options: { shouldCreateUser: false } });
-      if (error) return chyba(jeSitova(error) ? 'Nejsi připojený k internetu.' : /signup|not allowed|not found/i.test(error.message)
-        ? 'Tenhle e-mail nemá do appky přístup.' : /rate|seconds/i.test(error.message) ? 'Příliš mnoho pokusů, zkus to za chvíli.' : error.message);
-      $('kod').value = ''; ukazLogin('kod');
-    } else {
-      const token = $('kod').value.replace(/\D/g, '');
-      if (token.length < 6) return chyba('Kód má aspoň 6 číslic.');
-      const { error } = await sb.auth.verifyOtp({ email: loginEmail, token, type: 'email' });
-      if (error) return chyba(jeSitova(error) ? 'Nejsi připojený k internetu.' : 'Kód nesedí nebo už vypršel. Nech si poslat nový.');
-    }
+    const { error } = await sb.auth.signInWithPassword({ email, password: heslo });
+    if (error) chyba(jeSitova(error) ? 'Nejsi připojený k internetu.' : /invalid/i.test(error.message) ? 'E-mail nebo heslo nesedí.' : error.message);
   } finally { btn.disabled = false; }
 });
 
 function spustit(session) {
   if (ja === session.user.id) return;
-  ja = session.user.id;
+  ja = session.user.id; jaEmail = session.user.email || '';
   $('login').hidden = true; $('app').hidden = false;
   prekresli();
   if (kanal) sb.removeChannel(kanal);
@@ -614,7 +622,7 @@ async function odhlasit() {
   ja = null; zeServeru = false; podpis = '';
   data = { obalky: [], pridely: [], zapisy: [], clenove: [] }; ulozData();
   if (kanal) { sb.removeChannel(kanal); kanal = null; }
-  ukazLogin('email');
+  ukazLogin();
 }
 sb.auth.onAuthStateChange((udalost, session) => {
   if (session) setTimeout(() => spustit(session), 0); // mimo zámek knihovny

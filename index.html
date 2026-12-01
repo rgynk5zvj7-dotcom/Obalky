@@ -205,12 +205,11 @@ button, input, select { font: inherit; color: inherit; }
 
 <main class="login" id="login" hidden>
   <h1>Obálky</h1>
-  <p id="loginText">Zadej svůj e-mail. Pošleme ti jednorázový kód.</p>
+  <p>Přihlas se e-mailem a heslem. Telefon si přihlášení zapamatuje.</p>
   <form id="loginForm" novalidate>
-    <input class="inp" id="email" type="email" inputmode="email" autocomplete="email" placeholder="tvuj@email.cz" aria-label="E-mail">
-    <input class="inp num" id="kod" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Kód z e-mailu" aria-label="Kód z e-mailu" hidden>
-    <button class="btn" type="submit" id="loginBtn">Poslat kód</button>
-    <button class="btn plain" type="button" id="loginZpet" hidden>Jiný e-mail</button>
+    <input class="inp" id="email" type="email" inputmode="email" autocomplete="username" placeholder="E-mail" aria-label="E-mail">
+    <input class="inp" id="heslo" type="password" autocomplete="current-password" placeholder="Heslo" aria-label="Heslo">
+    <button class="btn" type="submit" id="loginBtn">Přihlásit</button>
     <p class="err" id="loginErr" hidden></p>
   </form>
 </main>
@@ -235,6 +234,7 @@ button, input, select { font: inherit; color: inherit; }
     <button type="button" role="menuitem" data-view="ucet">Kontrola proti účtu</button>
     <button type="button" role="menuitem" data-view="obalky">Nastavení obálek</button>
     <hr>
+    <button type="button" role="menuitem" data-view="heslo">Změnit heslo</button>
     <button type="button" role="menuitem" data-view="odhlasit">Odhlásit se</button>
   </div>
   <div class="grid" id="grid"></div>

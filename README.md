@@ -17,44 +17,31 @@ data jsou sdílená přes Supabase. Zadání je v [ZADANI-FAZE-2.md](ZADANI-FAZE
 
 ## Jednorázové nastavení
 
-### 1. Databáze (Supabase)
-1. **SQL Editor → New query**, vlož celý `supabase/schema.sql` a dej **Run**.
-2. **Authentication → Sign In / Providers → Email:**
-   - vypni **Allow new users to sign up** (nikdo cizí se nezaregistruje),
-   - nech zapnuté **Email** a **Confirm email**.
-3. **Authentication → Emails → Templates → Magic Link:** do textu e-mailu přidej
-   kód, například:
-   ```html
-   <h2>Přihlášení do Obálek</h2>
-   <p>Tvůj kód: <strong>{{ .Token }}</strong></p>
-   ```
-   (Na iPhonu se odkaz z e-mailu otevře v Safari, ne v appce na ploše. Proto se
-   přihlašuje opsáním kódu.)
-4. **Authentication → URL Configuration → Site URL:**
-   `https://rgynk5zvj7-dotcom.github.io/Obalky/`
-5. **Authentication → Users → Add user → Create new user:** přidej oba e-maily,
-   zaškrtni **Auto Confirm User**, heslo nech prázdné.
-6. Znovu **SQL Editor** a spusť poslední blok ze `schema.sql` (bez `--` na
-   začátku řádků):
+Hotovo z Claude Code: databázové schéma (`supabase/schema.sql`), vypnutá volná
+registrace, adresa appky v nastavení přihlašování.
+
+Zbývá ručně:
+
+1. **Účty.** V Supabase *Authentication → Users → Add user → Create new user*:
+   e-mail, heslo, zaškrtnout **Auto Confirm User**. Pro každého zvlášť.
+2. **Členové domácnosti.** V *SQL Editor* spustit:
    ```sql
    insert into public.clenove (user_id, jmeno)
    select id, split_part(email, '@', 1) from auth.users
    on conflict do nothing;
    ```
-   Jméno, které se ukazuje v historii, jde změnit v **Table Editor → clenove**.
+   Jméno, které se ukazuje v historii, jde změnit v *Table Editor → clenove*.
+3. **GitHub Pages.** *Settings → Pages*, Source **Deploy from a branch**, branch
+   **main**, složka **/ (root)** → Save. Appka pak běží na
+   `https://rgynk5zvj7-dotcom.github.io/Obalky/`.
+4. **Pojistka proti uspání.** *Actions → Udržet Supabase vzhůru → Run workflow*,
+   jednou ručně pro kontrolu.
+5. **iPhone.** Adresu appky otevřít v **Safari** → *Sdílet* → *Přidat na plochu*.
+   Spustit z plochy a přihlásit se e-mailem a heslem. Klíčenka heslo uloží.
 
-### 2. Appka (GitHub Pages)
-**Settings → Pages → Build and deployment:** Source **Deploy from a branch**, branch
-**main**, složka **/ (root)** → Save. Za minutu běží na
-`https://rgynk5zvj7-dotcom.github.io/Obalky/`.
-
-### 3. Pojistka proti uspání
-**Actions → Udržet Supabase vzhůru → Run workflow**, jednou ručně pro kontrolu.
-Pak běží sama každé 3 dny.
-
-### 4. iPhone
-Otevři adresu appky v **Safari** → tlačítko **Sdílet** → **Přidat na plochu**.
-Spusť z plochy, zadej e-mail, opiš kód z e-mailu. Přihlášení vydrží.
+Přihlašuje se heslem, ne kódem z e-mailu: bezplatná Supabase nedovolí upravit
+e-mail tak, aby obsahoval kód. Heslo jde změnit v menu appky. Zapomenuté heslo
+se nastaví znovu v Supabase (*Authentication → Users → … → Reset password*).
 
 ## Jak to počítá
 - **Zůstatek obálky** = počáteční stav + příděly všech měsíců − útraty ± přesuny a korekce.
