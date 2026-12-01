@@ -56,6 +56,7 @@ const TABULKY = ['obalky', 'pridely', 'zapisy', 'clenove'];
 let data = lsCti('obalky-data-v1', null) || { obalky: [], pridely: [], zapisy: [], clenove: [] };
 let outbox = lsCti('obalky-fronta-v1', []);
 let ja = null, zeServeru = false, bezi = false, kanal = null;
+let verzeDat = 0, cisloNacteni = 0; // brání tomu, aby starší načtení přepsalo novější změny
 const ulozData = () => lsPis('obalky-data-v1', data);
 const ulozFrontu = () => { lsPis('obalky-fronta-v1', outbox); ukazFrontu(); };
 
@@ -84,6 +85,7 @@ function inverze(op) {
 function zmena(ops, zprava, sVracenim = true) {
   const inv = [];
   ops.forEach(op => { const i = inverze(op); if (i) inv.unshift(i); aplikuj(op); });
+  verzeDat++;
   outbox.push(...ops); ulozFrontu(); ulozData();
   prekresli(); odeslat();
   if (zprava) ukazToast(zprava, sVracenim ? inv : null);
@@ -92,7 +94,8 @@ function zmena(ops, zprava, sVracenim = true) {
 function proved(op) {
   const q = sb.from(op.t);
   if (op.a === 'upsert') return op.t === 'pridely' ? q.upsert(op.row, { onConflict: 'obalka_id,mesic' }) : q.upsert(op.row);
-  if (op.a === 'update') return q.update(op.row).match(op.match);
+  if (op.a === 'update') return q.update(op.row).match(op.match).select().then(r =>
+    !r.error && Array.isArray(r.data) && !r.data.length ? { error: { message: 'záznam nejde upravit (chybí oprávnění, nebo byl smazán)' } } : r);
   return q.delete().match(op.match);
 }
 const jeSitova = e => !navigator.onLine || /fetch|network|load failed|timed? ?out|abort/i.test(`${e.message} ${e.details || ''}`);
@@ -112,7 +115,7 @@ async function odeslat() {
         planNacist();
         continue;
       }
-      outbox.shift(); ulozFrontu();
+      outbox.shift(); ulozFrontu(); verzeDat++;
     }
   } finally { bezi = false; ukazFrontu(); }
 }
@@ -131,12 +134,17 @@ async function vsechno(t) {
 }
 async function nacist() {
   if (!ja) return;
+  const moje = ++cisloNacteni, v0 = verzeDat;
   try {
     const vysledky = await Promise.all(TABULKY.map(vsechno));
+    if (moje !== cisloNacteni) return;                 // mezitím začalo novější načtení
+    if (verzeDat !== v0) { planNacist(); return; }     // mezitím se něco změnilo nebo odeslalo: data jsou zastaralá
     const nova = {}; TABULKY.forEach((t, i) => { nova[t] = vysledky[i]; });
     outbox.forEach(op => aplikuj(op, nova)); // neodeslané změny zůstávají vidět
     data = nova; zeServeru = true; ulozData(); prekresli();
-    if (!$('sheet').hidden && pohled && pohled !== 'obalky') vykresliList();
+    // Formuláře nepřekreslovat, ať nezmizí rozepsané hodnoty; jen přehledy bez otevřené úpravy.
+    const rozepsano = sheet.contains(document.activeElement) || sheetBody.querySelector('form.edit:not([hidden])');
+    if (!sheet.hidden && (pohled === 'historie' || pohled === 'prehled') && !rozepsano) vykresliList();
     zkontrolujNovyMesic();
   } catch (e) { if (!jeSitova(e)) console.warn(e); }
 }
@@ -280,7 +288,7 @@ undoBtn.addEventListener('click', () => { if (zpet) { const ops = zpet; zpet = n
 
 // ---------- menu a listy ----------
 const menu = $('menu'), menuBtn = $('menuBtn'), sheet = $('sheet'), sheetBody = $('sheetBody');
-let pohled = null, filtr = '', presunZ = '', koncept = null;
+let pohled = null, filtr = '', presunZ = '', koncept = null, konceptPuvodni = {};
 const NADPISY = {
   historie: 'Historie zápisů', presun: 'Přesunout mezi obálkami', zustatky: 'Opravit zůstatek', pridely: 'Příděly tohoto měsíce',
   prehled: 'Přehled minulého měsíce', ucet: 'Kontrola proti účtu', obalky: 'Nastavení obálek', heslo: 'Změnit heslo',
@@ -427,7 +435,10 @@ function htmlHeslo() {
 
 // nastavení obálek: pracuje nad konceptem, uloží se najednou
 function htmlObalky() {
-  if (!koncept) koncept = [...data.obalky].sort((a, b) => (a.archivovana - b.archivovana) || a.poradi - b.poradi).map(o => ({ ...o }));
+  if (!koncept) {
+    koncept = [...data.obalky].sort((a, b) => (a.archivovana - b.archivovana) || a.poradi - b.poradi).map(o => ({ ...o }));
+    konceptPuvodni = Object.fromEntries(koncept.map(o => [o.id, { ...o }]));
+  }
   const moznostiIkon = k => Object.entries(IKONY).map(([key, [n]]) => `<option value="${key}"${key === k ? ' selected' : ''}>${n}</option>`).join('');
   const karta = (o, i) => `<div class="ecard${o.archivovana ? ' arch' : ''}" data-i="${i}">
       <div class="full">${ikonaSvg(o.ikona)}<input class="inp" data-f="nazev" value="${esc(o.nazev)}" placeholder="Název obálky" maxlength="40" aria-label="Název"></div>
@@ -455,14 +466,19 @@ function ulozitObalky() {
       o[f] = v;
     }
   }
-  const POLE = ['nazev', 'ikona', 'poradi', 'pridel', 'pocatecni', 'archivovana'], ops = [];
+  const POLE = ['nazev', 'ikona', 'poradi', 'pridel', 'pocatecni', 'archivovana'], ops = [], M = aktualniMesic();
   for (const o of koncept) {
-    const puvodni = obalkaPodle(o.id);
-    if (!puvodni) { const { novy, ...row } = o; ops.push({ a: 'upsert', t: 'obalky', row }); continue; }
+    // posílat jen pole, která se v tomto formuláři opravdu změnila (jinak by se přepsaly změny druhého telefonu)
+    const puvodni = konceptPuvodni[o.id];
+    if (!puvodni) { ops.push({ a: 'upsert', t: 'obalky', row: { ...o } }); continue; }
+    if (!obalkaPodle(o.id)) continue; // mezitím smazaná
     const row = {}; POLE.forEach(f => { if (o[f] !== puvodni[f]) row[f] = o[f]; });
-    if (Object.keys(row).length) ops.push({ a: 'update', t: 'obalky', match: { id: o.id }, row });
+    if (!Object.keys(row).length) continue;
+    ops.push({ a: 'update', t: 'obalky', match: { id: o.id }, row });
+    // změna přídělu platí už pro tento měsíc, ne až od dalšího
+    if ('pridel' in row) ops.push({ a: 'upsert', t: 'pridely', row: { obalka_id: o.id, mesic: M, castka: row.pridel } });
   }
-  koncept = null;
+  koncept = null; konceptPuvodni = {};
   if (!ops.length) { ukazToast('Beze změny', null); vykresliList(); return; }
   zmena(ops, 'Obálky uloženy');
   vykresliList();
