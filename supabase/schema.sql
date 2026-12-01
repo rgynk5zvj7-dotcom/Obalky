@@ -63,6 +63,10 @@ create policy vse    on public.obalky  for all using (public.je_clen()) with che
 create policy vse    on public.pridely for all using (public.je_clen()) with check (public.je_clen());
 create policy vse    on public.zapisy  for all using (public.je_clen()) with check (public.je_clen());
 
+-- Nové projekty Supabase nedávají přihlášeným přístup k tabulkám automaticky.
+grant select, insert, update, delete on public.obalky, public.pridely, public.zapisy to authenticated;
+grant select, update on public.clenove to authenticated;
+
 -- ---------- Měsíční příděly ----------
 -- Appka volá při spuštění: doplní řádky přídělů za všechny měsíce až do p_mesic.
 create function public.doplnit_pridely(p_mesic date) returns void
@@ -79,24 +83,27 @@ $$;
 -- Triviální dotaz pro automatickou úlohu na GitHubu, aby se projekt neuspal.
 create function public.ping() returns text language sql as $$ select 'ok' $$;
 grant execute on function public.ping() to anon;
+grant execute on function public.je_clen(), public.doplnit_pridely(date) to authenticated;
 
 -- ---------- Změny v reálném čase ----------
 alter publication supabase_realtime add table public.obalky, public.pridely, public.zapisy;
 
 -- ---------- Výchozí obálky (v appce jdou kdykoli změnit) ----------
 insert into public.obalky (nazev, ikona, poradi, pridel) values
-  ('Jídlo',          'kosik',     1, 12000),
-  ('Domácnost',      'dum',       2,  3000),
-  ('Drogerie',       'drogerie',  3,  1500),
-  ('Děti',           'kocarek',   4,  2500),
-  ('Zahrada',        'rostlina',  5,  1000),
-  ('Auto a doprava', 'auto',      6,  4000),
-  ('Zvířata',        'tlapka',    7,  1200),
-  ('Energie',        'blesk',     8,  2500),
-  ('Koníčky',        'paleta',    9,  1500),
-  ('Oblečení',       'tricko',   10,  2000),
-  ('Dárky',          'darek',    11,  1000),
-  ('Restaurace',     'pribor',   12,  2000);
+  ('Jídlo',     'kosik',     1, 12000),
+  ('Domácnost', 'dum',       2,  3000),
+  ('Děti',      'kocarek',   3,  2500),
+  ('Psi',       'tlapka',    4,  1200),
+  ('Mája',      'srdce',     5,     0),
+  ('Drogerie',  'drogerie',  6,  1500),
+  ('Auta',      'auto',      7,  4000),
+  ('Zahrada',   'rostlina',  8,  1000),
+  ('Kafíčka',   'kava',      9,     0),
+  ('Dárky',     'darek',    10,  1000),
+  ('Oblečení',  'tricko',   11,  2000),
+  ('Koníčky',   'paleta',   12,  1500),
+  ('Terka',     'osoba',    13,     0),
+  ('Dominik',   'osoba',    14,     0);
 
 
 -- ===================================================================

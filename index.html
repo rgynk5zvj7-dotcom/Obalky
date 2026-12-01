@@ -82,8 +82,9 @@ button, input, select { font: inherit; color: inherit; }
 .tile {
   appearance: none; border: 0; margin: 0; text-align: left; cursor: pointer;
   display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0;
-  height: clamp(74px, calc((100dvh - 112px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / var(--rows)), 116px);
-  padding: 9px 11px 8px; border-radius: 14px; background: var(--surface);
+  container-type: size;
+  height: clamp(64px, calc((100dvh - 64px - (var(--rows) - 1) * var(--gap) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / var(--rows)), 116px);
+  padding: 6px 11px 5px; border-radius: 14px; background: var(--surface);
   box-shadow: inset 0 0 0 1.5px transparent; transition: box-shadow .15s, transform .1s;
 }
 .tile:active { transform: scale(.98); }
@@ -92,15 +93,16 @@ button, input, select { font: inherit; color: inherit; }
 .tile.s-warn { --st: var(--warn); }
 .tile.s-red { --st: var(--danger); background: color-mix(in srgb, var(--danger) var(--tint), var(--surface)); }
 .tile:focus-visible, .btn:focus-visible, .iconbtn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
-.ico { flex: none; width: 24px; height: 24px; color: var(--label); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; line-height: 1.15; }
+.ico { flex: none; width: 22px; height: 22px; color: var(--label); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .name { font-size: 15.5px; font-weight: 700; letter-spacing: -.005em; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.amt { font-size: clamp(18px, 3.1dvh, 25px); font-weight: 700; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amt { font-size: clamp(18px, 3dvh, 25px); font-weight: 700; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .amt small { font-size: .55em; font-weight: 600; letter-spacing: 0; margin-left: .15em; }
 .tile.neg .amt { color: var(--danger); }
-.bar { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.bar { flex: none; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: inherit; background: var(--st, var(--ok)); transition: width .3s, background-color .3s; }
-.of { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.of { font-size: 11px; line-height: 1.15; color: var(--muted); font-variant-numeric: tabular-nums; }
+@container (max-height: 66px) { .of { display: none; } } /* malé telefony s mnoha obálkami */
 .tile.bump .amt { animation: bump .35s ease-out; }
 @keyframes bump { 40% { transform: scale(1.07); } }
 

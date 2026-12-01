@@ -22,6 +22,8 @@ const IKONY = {
   srdce: ['Srdce', '<path d="M12 20s-7-4.4-9-9.2C1.7 7.6 3.6 4 7 4c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.4 0 5.3 3.6 4 6.8C19 15.6 12 20 12 20z"/>'],
   kufr: ['Kufr', '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/>'],
   mince: ['Mince', '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>'],
+  kava: ['Hrnek', '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c-.7.9-.7 2.1 0 3M12 3c-.7.9-.7 2.1 0 3"/>'],
+  osoba: ['Postava', '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7"/>'],
   kniha: ['Kniha', '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20v-3"/>'],
 };
 // =====================================================
@@ -215,8 +217,9 @@ function prekresli() {
 function vykresliDlazdici(o, t) {
   const { dostupne, zbyva } = stavObalky(o);
   const podil = Math.max(0, Math.min(1, dostupne > 0 ? zbyva / dostupne : 0));
-  const st = zbyva <= 0 || podil < CERVENA_POD ? 's-red' : podil < ZELENA_OD ? 's-warn' : 's-ok';
-  t.classList.remove('s-ok', 's-warn', 's-red'); t.classList.add(st);
+  const bezPenez = dostupne <= 0 && zbyva === 0; // obálka zatím bez přídělu: neutrální, ne červená
+  const st = bezPenez ? 's-none' : zbyva <= 0 || podil < CERVENA_POD ? 's-red' : podil < ZELENA_OD ? 's-warn' : 's-ok';
+  t.classList.remove('s-ok', 's-warn', 's-red', 's-none'); t.classList.add(st);
   t.classList.toggle('neg', zbyva < 0);
   t.querySelector('.amt').innerHTML = `${kc(zbyva)}<small>Kč</small>`;
   t.querySelector('.bar i').style.width = podil * 100 + '%';
