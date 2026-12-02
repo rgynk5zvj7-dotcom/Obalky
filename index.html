@@ -27,7 +27,7 @@
   --warn: #ee8a0c;
   --danger: #e03a3a;
   --accent: #2f6bd6;
-  --tint: 9%;
+  --tint: 13%;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --gap: 8px;
   --rows: 6;
@@ -36,7 +36,7 @@
   :root {
     --bg: #111317; --surface: #1b1e23; --fg: #eef0f3; --muted: #99a1ac; --label: #cdd2da;
     --track: rgba(238, 240, 243, .12); --ok: #4cc46b; --warn: #ffa13d; --danger: #ff6464;
-    --accent: #4a7fe6; --tint: 16%; color-scheme: dark;
+    --accent: #4a7fe6; --tint: 20%; color-scheme: dark;
   }
 }
 html { -webkit-text-size-adjust: 100%; }
@@ -84,14 +84,15 @@ button, input, select { font: inherit; color: inherit; }
   display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0;
   container-type: size;
   height: clamp(64px, calc((100dvh - 64px - (var(--rows) - 1) * var(--gap) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / var(--rows)), 116px);
-  padding: 6px 11px 5px; border-radius: 14px; background: var(--surface);
+  padding: 6px 11px 5px; border-radius: 14px; background: color-mix(in srgb, var(--base, transparent) var(--tint), var(--surface));
   box-shadow: inset 0 0 0 1.5px transparent; transition: box-shadow .15s, transform .1s;
 }
 .tile:active { transform: scale(.98); }
 .tile[aria-expanded="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 .tile.s-ok { --st: var(--ok); }
 .tile.s-warn { --st: var(--warn); }
-.tile.s-red { --st: var(--danger); background: color-mix(in srgb, var(--danger) var(--tint), var(--surface)); }
+.tile.s-red { --st: var(--danger); }
+.tile .ico { color: color-mix(in srgb, var(--base, var(--label)) 75%, var(--fg)); }
 .tile:focus-visible, .btn:focus-visible, .iconbtn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; line-height: 1.15; }
 .ico { flex: none; width: 22px; height: 22px; color: var(--label); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -179,6 +180,7 @@ button, input, select { font: inherit; color: inherit; }
 .ecard label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); min-width: 0; }
 .ecard .ico { width: 28px; height: 28px; }
 .ecard .ted { color: var(--warn); font-weight: 600; }
+.ecard .sel[data-f="barva"] { box-shadow: inset 6px 0 0 var(--base); padding-left: 16px; }
 .ecard .tools { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
 .ecard .tools .btn { flex: 1; min-width: 0; padding: 0 8px; }
 
@@ -196,6 +198,7 @@ button, input, select { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: 12px;
   background: var(--fg); color: var(--bg); font-size: 15px; font-weight: 600; box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
 }
+.toast.dole { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); pointer-events: none; }
 .toast p { flex: 1; margin: 0; font-variant-numeric: tabular-nums; }
 .toast button {
   appearance: none; border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer;

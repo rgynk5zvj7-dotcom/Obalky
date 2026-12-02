@@ -26,6 +26,14 @@ const IKONY = {
   osoba: ['Postava', '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7"/>'],
   kniha: ['Kniha', '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20v-3"/>'],
 };
+// Barvy dlaždic (jemné podbarvení). Červená chybí schválně: ta patří stavu „dochází peníze“.
+const BARVY = {
+  zelena: ['Zelená', '#2f9e5b'], modra: ['Modrá', '#3b7dd8'], tyrkys: ['Tyrkysová', '#17a39d'], ruzova: ['Růžová', '#e0609a'],
+  olivova: ['Olivová', '#74a832'], indigo: ['Indigová', '#5b67d6'], okrova: ['Okrová', '#c48a2c'], zluta: ['Žlutá', '#d2ad12'],
+  fialova: ['Fialová', '#8f5ad6'], nebeska: ['Nebeská', '#2a9fd6'], purpur: ['Purpurová', '#c04fbf'], oranzova: ['Oranžová', '#e07a2e'],
+  seda: ['Šedá', '#8a8f98'],
+};
+const barvaHex = k => (BARVY[k] || BARVY.seda)[1];
 // =====================================================
 
 const $ = id => document.getElementById(id);
@@ -196,7 +204,7 @@ function dny() {
 function prekresli() {
   dny();
   const seznam = aktivni();
-  const novyPodpis = seznam.map(o => o.id + o.nazev + o.ikona).join('|');
+  const novyPodpis = seznam.map(o => o.id + o.nazev + o.ikona + o.barva).join('|');
   if (novyPodpis !== podpis) {
     podpis = novyPodpis;
     if (otevrenaId && !seznam.some(o => o.id === otevrenaId)) zavri();
@@ -205,6 +213,7 @@ function prekresli() {
     tiles = seznam.map(o => {
       const t = document.createElement('button');
       t.type = 'button'; t.className = 'tile'; t.dataset.id = o.id;
+      t.style.setProperty('--base', barvaHex(o.barva));
       t.setAttribute('aria-expanded', String(o.id === otevrenaId));
       t.innerHTML = `<span class="head"><span class="name">${esc(o.nazev)}</span>${ikonaSvg(o.ikona)}</span><span class="amt"></span><span class="bar"><i></i></span><span class="of"></span>`;
       t.addEventListener('click', () => klik(o.id));
@@ -279,6 +288,9 @@ function ukazFrontu() {
 const toast = $('toast'), undoBtn = $('undo');
 let toastTimer = 0, zpet = null;
 function ukazToast(text, inv) {
+  const vListu = !sheet.hidden; // v menu: jen krátká zpráva dole, bez Vrátit, nezakrývá ovládání
+  if (vListu) inv = null;
+  toast.classList.toggle('dole', vListu);
   $('toastText').textContent = text;
   zpet = inv && inv.length ? inv : null;
   undoBtn.hidden = !zpet;
@@ -304,13 +316,14 @@ menu.addEventListener('click', e => {
   if (b.dataset.view === 'odhlasit') { odhlasit(); return; }
   otevritList(b.dataset.view);
 });
+function skrytToast() { clearTimeout(toastTimer); toast.hidden = true; zpet = null; }
 function otevritList(v) {
-  zavri();
+  zavri(); skrytToast();
   pohled = v; koncept = null;
   vykresliList();
   sheet.hidden = false; sheet.scrollTop = 0;
 }
-$('sheetClose').addEventListener('click', () => { pohled = null; koncept = null; sheet.hidden = true; });
+$('sheetClose').addEventListener('click', () => { pohled = null; koncept = null; sheet.hidden = true; skrytToast(); });
 
 function vykresliList() {
   $('sheetTitle').textContent = NADPISY[pohled];
@@ -424,6 +437,10 @@ function htmlHeslo() {
 
 // nastavení obálek: pracuje nad konceptem, uloží se najednou
 const radekPridelu = (id, M = aktualniMesic()) => data.pridely.find(p => p.obalka_id === id && p.mesic === M);
+function volnaBarva() { // nejméně použitá barva z palety
+  const n = k => koncept.filter(o => o.barva === k).length;
+  return Object.keys(BARVY).filter(k => k !== 'seda').sort((a, b) => n(a) - n(b))[0];
+}
 function pridelTedLisi(o) {
   const r = radekPridelu(o.id);
   return r && !o.archivovana && r.castka !== parseKc(o.pridel) ? `<small class="ted">Tento měsíc zatím ${kc(r.castka)} Kč, uložením se srovná.</small>` : '';
@@ -433,10 +450,12 @@ function htmlObalky() {
     koncept = [...data.obalky].sort((a, b) => (a.archivovana - b.archivovana) || a.poradi - b.poradi).map(o => ({ ...o }));
     konceptPuvodni = Object.fromEntries(koncept.map(o => [o.id, { ...o }]));
   }
+  const moznostiBarev = k => Object.entries(BARVY).map(([key, [n]]) => `<option value="${key}"${key === (k || 'seda') ? ' selected' : ''}>${n}</option>`).join('');
   const moznostiIkon = k => Object.entries(IKONY).map(([key, [n]]) => `<option value="${key}"${key === k ? ' selected' : ''}>${n}</option>`).join('');
   const karta = (o, i) => `<div class="ecard${o.archivovana ? ' arch' : ''}" data-i="${i}">
       <div class="full">${ikonaSvg(o.ikona)}<input class="inp" data-f="nazev" value="${esc(o.nazev)}" placeholder="Název obálky" maxlength="40" aria-label="Název"></div>
       <label>Ikona<select class="sel" data-f="ikona">${moznostiIkon(o.ikona)}</select></label>
+      <label>Barva<select class="sel" data-f="barva" style="--base:${barvaHex(o.barva)}">${moznostiBarev(o.barva)}</select></label>
       <label>Měsíční příděl (Kč)<input class="inp num" data-f="pridel" inputmode="numeric" value="${o.pridel}">${pridelTedLisi(o)}</label>
       <div class="tools">${o.archivovana
         ? '<button class="btn plain small" type="button" data-akce="obnovit">Obnovit</button>'
@@ -459,7 +478,7 @@ function ulozitObalky() {
       o[f] = v;
     }
   }
-  const POLE = ['nazev', 'ikona', 'poradi', 'pridel', 'pocatecni', 'archivovana'], ops = [], M = aktualniMesic();
+  const POLE = ['nazev', 'ikona', 'barva', 'poradi', 'pridel', 'pocatecni', 'archivovana'], ops = [], M = aktualniMesic();
   for (const o of koncept) {
     // posílat jen pole, která se v tomto formuláři opravdu změnila (jinak by se přepsaly změny druhého telefonu)
     const puvodni = konceptPuvodni[o.id];
@@ -510,7 +529,7 @@ sheetBody.addEventListener('click', e => {
     if (a === 'pridat') {
       const M = aktualniMesic();
       koncept.splice(koncept.filter(o => !o.archivovana).length, 0,
-        { id: uuid(), nazev: '', ikona: 'kosik', poradi: 0, pridel: 0, pocatecni: 0, od_mesice: M, archivovana: false });
+        { id: uuid(), nazev: '', ikona: 'kosik', barva: volnaBarva(), poradi: 0, pridel: 0, pocatecni: 0, od_mesice: M, archivovana: false });
     } else if (a === 'nahoru' && i > 0) [koncept[i - 1], koncept[i]] = [koncept[i], koncept[i - 1]];
     else if (a === 'dolu' && koncept[i + 1] && !koncept[i + 1].archivovana) [koncept[i + 1], koncept[i]] = [koncept[i], koncept[i + 1]];
     else if (a === 'archivovat' || a === 'obnovit') {
@@ -524,6 +543,10 @@ sheetBody.addEventListener('click', e => {
 
 sheetBody.addEventListener('change', e => {
   if (e.target.id === 'hFiltr') { filtr = e.target.value; vykresliList(); }
+  if (pohled === 'obalky' && e.target.dataset.f === 'barva') {
+    koncept[Number(e.target.closest('.ecard').dataset.i)].barva = e.target.value;
+    e.target.style.setProperty('--base', barvaHex(e.target.value));
+  }
   if (pohled === 'obalky' && e.target.dataset.f === 'ikona') {
     koncept[Number(e.target.closest('.ecard').dataset.i)].ikona = e.target.value;
     e.target.closest('.ecard').querySelector('.ico').outerHTML = ikonaSvg(e.target.value);

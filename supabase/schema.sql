@@ -18,6 +18,7 @@ create table public.obalky (
   id          uuid primary key default gen_random_uuid(),
   nazev       text not null check (length(nazev) between 1 and 40),
   ikona       text not null default 'kosik',
+  barva       text,                                       -- klíč z BARVY v app.js
   poradi      int  not null default 0,
   pridel      int  not null default 0 check (pridel >= 0),  -- výchozí měsíční příděl v Kč
   pocatecni   int  not null default 0,                      -- počáteční stav v Kč
