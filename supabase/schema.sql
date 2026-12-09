@@ -23,6 +23,7 @@ create table public.obalky (
   pridel      int  not null default 0 check (pridel >= 0),  -- výchozí měsíční příděl v Kč
   pocatecni   int  not null default 0,                      -- počáteční stav v Kč
   od_mesice   date not null default date_trunc('month', now())::date,
+  naplneno    timestamptz,                                  -- kdy byla obálka naplněna na příděl (pak pocatecni = stav v tu chvíli)
   archivovana boolean not null default false,
   vytvoreno   timestamptz not null default now()
 );
@@ -52,21 +53,31 @@ create table public.zapisy (
 );
 create index zapisy_cas on public.zapisy (cas);
 
+-- Společné nastavení domácnosti (jeden řádek).
+create table public.nastaveni (
+  id             int primary key default 1 check (id = 1),
+  zacatek_mesice int not null default 1 check (zacatek_mesice between 1 and 31) -- den výplaty
+);
+insert into public.nastaveni (id) values (1);
+
 -- ---------- Oprávnění: vše jen pro členy domácnosti ----------
 alter table public.clenove enable row level security;
 alter table public.obalky  enable row level security;
 alter table public.pridely enable row level security;
 alter table public.zapisy  enable row level security;
+alter table public.nastaveni enable row level security;
 
 create policy cist   on public.clenove for select using (public.je_clen());
 create policy jmeno  on public.clenove for update using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy vse    on public.obalky  for all using (public.je_clen()) with check (public.je_clen());
 create policy vse    on public.pridely for all using (public.je_clen()) with check (public.je_clen());
 create policy vse    on public.zapisy  for all using (public.je_clen()) with check (public.je_clen());
+create policy vse    on public.nastaveni for all using (public.je_clen()) with check (public.je_clen());
 
 -- Nové projekty Supabase nedávají přihlášeným přístup k tabulkám automaticky.
 grant select, insert, update, delete on public.obalky, public.pridely, public.zapisy to authenticated;
 grant select, update on public.clenove to authenticated;
+grant select, insert, update on public.nastaveni to authenticated;
 
 -- ---------- Měsíční příděly ----------
 -- Appka volá při spuštění: doplní řádky přídělů za všechny měsíce až do p_mesic.
@@ -87,7 +98,7 @@ grant execute on function public.ping() to anon;
 grant execute on function public.je_clen(), public.doplnit_pridely(date) to authenticated;
 
 -- ---------- Změny v reálném čase ----------
-alter publication supabase_realtime add table public.obalky, public.pridely, public.zapisy;
+alter publication supabase_realtime add table public.obalky, public.pridely, public.zapisy, public.nastaveni;
 
 -- ---------- Výchozí obálky (v appce jdou kdykoli změnit) ----------
 insert into public.obalky (nazev, ikona, poradi, pridel) values

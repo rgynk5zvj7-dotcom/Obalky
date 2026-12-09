@@ -22,6 +22,9 @@ registrace, adresa appky v nastavení přihlašování.
 
 Zbývá ručně:
 
+0. **Úprava pro den výplaty a naplnění** (jednou, pokud databáze vznikla dřív): v *SQL Editor*
+   spustit celý soubor `supabase/migrace-vyplata.sql`. Dokud neproběhne, appka to v Nastavení obálek hlásí.
+
 1. **Účty.** V Supabase *Authentication → Users → Add user → Create new user*:
    e-mail, heslo, zaškrtnout **Auto Confirm User**. Pro každého zvlášť.
 2. **Členové domácnosti.** V *SQL Editor* spustit:
@@ -44,8 +47,13 @@ e-mail tak, aby obsahoval kód. Heslo jde změnit v menu appky. Zapomenuté hesl
 se nastaví znovu v Supabase (*Authentication → Users → … → Reset password*).
 
 ## Jak to počítá
-- **Zůstatek obálky** = počáteční stav + příděly všech měsíců − útraty ± přesuny a korekce.
-  Přebytek i mínus se přelévají do dalšího měsíce.
+- **Měsíc** (období) začíná dnem výplaty, nastavuje se nahoře v *Nastavení obálek* (výchozí 1.).
+  Když měsíc ten den nemá, začíná jeho posledním dnem. Příděl se připíše v den výplaty.
+- **Zůstatek obálky** = počáteční stav + příděly všech období − útraty ± přesuny a korekce.
+  Přebytek i mínus se přelévají do dalšího období.
+- **Naplnění:** změna přídělu v *Nastavení obálek* obálku hned naplní na nový příděl
+  (stejně tlačítko *Naplnit všechny obálky na příděl*). Od té chvíle se starší zápisy do zůstatku
+  nepočítají (v historii zůstanou s poznámkou) a další příděl přijde v příští den výplaty.
 - **„z X Kč“ a čára** = kolik bylo k dispozici na začátku tohoto měsíce (zůstatek + nový příděl)
   plus co během měsíce do obálky přibylo (přesun, korekce). Čára tak nikdy nepřeleze 100 %.
 - **Kde se co mění:** měsíční příděl jen v *Nastavení obálek* (platí od tohoto měsíce dál);

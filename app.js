@@ -57,11 +57,26 @@ function lsPis(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch
 const mesicKlic = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 const mesicDatum = k => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1);
 const posunMesic = (k, n) => { const d = mesicDatum(k); return mesicKlic(new Date(d.getFullYear(), d.getMonth() + n, 1)); };
-const aktualniMesic = () => mesicKlic(new Date());
+// Rozpočtový „měsíc“ (období) začíná dnem výplaty D (nastaveni.zacatek_mesice, výchozí 1).
+// Období s klíčem K (první den kalendářního měsíce) běží od D. dne měsíce K do dne před D. dnem dalšího měsíce.
+// Když měsíc D. den nemá (např. 31. v listopadu), začíná období jeho posledním dnem.
+const denVyplaty = () => data.nastaveni?.[0]?.zacatek_mesice || 1;
+const zacatekObdobi = k => {
+  const d = mesicDatum(k), dni = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  return new Date(d.getFullYear(), d.getMonth(), Math.min(denVyplaty(), dni));
+};
+const obdobiPro = dt => { const k = mesicKlic(dt); return dt < zacatekObdobi(k) ? posunMesic(k, -1) : k; };
+const aktualniMesic = () => obdobiPro(new Date());
+const denFmt = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric' });
+const nazevObdobi = k => denVyplaty() === 1 ? mesicFmt.format(mesicDatum(k))
+  : `${denFmt.format(zacatekObdobi(k))} – ${denFmt.format(new Date(zacatekObdobi(posunMesic(k, 1)) - 864e5))}`;
 
 // ---------- data a offline fronta ----------
-const TABULKY = ['obalky', 'pridely', 'zapisy', 'clenove'];
-let data = lsCti('obalky-data-v1', null) || { obalky: [], pridely: [], zapisy: [], clenove: [] };
+const TABULKY = ['obalky', 'pridely', 'zapisy', 'clenove', 'nastaveni'];
+const prazdnaData = () => ({ obalky: [], pridely: [], zapisy: [], clenove: [], nastaveni: [] });
+let data = { ...prazdnaData(), ...lsCti('obalky-data-v1', {}) };
+// false = v databázi chybí úprava ze supabase/migrace-vyplata.sql (tabulka nastaveni, sloupec obalky.naplneno)
+let migrace = null;
 let outbox = lsCti('obalky-fronta-v1', []);
 let ja = null, zeServeru = false, bezi = false, kanal = null;
 let verzeDat = 0, cisloNacteni = 0; // brání tomu, aby starší načtení přepsalo novější změny
@@ -130,7 +145,7 @@ async function odeslat() {
 
 async function vsechno(t) {
   const out = [], krok = 1000;
-  const razeni = { obalky: 'id', pridely: 'mesic', zapisy: 'cas', clenove: 'user_id' }[t];
+  const razeni = { obalky: 'id', pridely: 'mesic', zapisy: 'cas', clenove: 'user_id', nastaveni: 'id' }[t];
   for (let od = 0; ; od += krok) {
     let q = sb.from(t).select('*').order(razeni);
     if (t === 'pridely') q = q.order('obalka_id');
@@ -144,7 +159,8 @@ async function nacist() {
   if (!ja) return;
   const moje = ++cisloNacteni, v0 = verzeDat;
   try {
-    const vysledky = await Promise.all(TABULKY.map(vsechno));
+    const vysledky = await Promise.all(TABULKY.map(t => t !== 'nastaveni' ? vsechno(t)
+      : vsechno(t).then(r => { migrace = true; return r; }, e => { if (jeSitova(e)) throw e; migrace = false; return []; })));
     if (moje !== cisloNacteni) return;                 // mezitím začalo novější načtení
     if (verzeDat !== v0) { planNacist(); return; }     // mezitím se něco změnilo nebo odeslalo: data jsou zastaralá
     const nova = {}; TABULKY.forEach((t, i) => { nova[t] = vysledky[i]; });
@@ -172,22 +188,29 @@ const obalkaPodle = id => data.obalky.find(o => o.id === id);
 const nazevObalky = id => obalkaPodle(id)?.nazev ?? 'smazaná obálka';
 function pridelMesice(o, k) { const r = data.pridely.find(p => p.obalka_id === o.id && p.mesic === k); return r ? r.castka : o.pridel; }
 
-// Zůstatek = počáteční stav + příděly (do tohoto měsíce včetně) − útraty ± přesuny a korekce.
-// „z X Kč“ = co bylo k dispozici na začátku měsíce + co během měsíce do obálky přibylo (přesun, korekce).
+// Zůstatek = počáteční stav + příděly (do tohoto období včetně) − útraty ± přesuny a korekce.
+// Naplněná obálka (o.naplneno = kdy): počáteční stav je stav v okamžiku naplnění, starší zápisy se nepočítají
+// a příděly se připisují až za období, která začala po naplnění.
+// „z X Kč“ = co bylo k dispozici na začátku období + co během něj do obálky přibylo (přesun, korekce).
+const casNaplneni = o => o.naplneno ? new Date(o.naplneno).getTime() : null;
 function stavObalky(o, M = aktualniMesic()) {
+  const nap = casNaplneni(o), start = zacatekObdobi(M).getTime();
   let pridelDo = 0;
-  for (let k = String(o.od_mesice).slice(0, 10); k <= M; k = posunMesic(k, 1)) pridelDo += pridelMesice(o, k);
-  const start = mesicDatum(M).getTime();
+  for (let k = nap !== null ? posunMesic(obdobiPro(new Date(nap)), 1) : String(o.od_mesice).slice(0, 10); k <= M; k = posunMesic(k, 1)) pridelDo += pridelMesice(o, k);
   let pred = 0, prijmy = 0, vydaje = 0;
   for (const z of data.zapisy) {
     let u = z.obalka_id === o.id ? z.castka : 0;
     if (z.cil_id === o.id) u -= z.castka;
     if (!u) continue;
-    if (new Date(z.cas).getTime() < start) pred += u; else if (u < 0) prijmy -= u; else vydaje += u;
+    const t = new Date(z.cas).getTime();
+    if (nap !== null && t < nap) continue;
+    if (t < start) pred += u; else if (u < 0) prijmy -= u; else vydaje += u;
   }
-  const zacatek = o.pocatecni + pridelDo - pred; // k dispozici na začátku měsíce (včetně přídělu)
+  const zacatek = o.pocatecni + pridelDo - pred; // k dispozici na začátku období (včetně přídělu)
   const dostupne = zacatek + prijmy;
-  return { zacatek, dostupne, zbyva: dostupne - vydaje, pridel: pridelMesice(o, M) };
+  const pridel = pridelMesice(o, M);
+  const pridelSeCetl = nap !== null ? nap < start : String(o.od_mesice).slice(0, 10) <= M;
+  return { zacatek, dostupne, zbyva: dostupne - vydaje, pridel, prenos: zacatek - (pridelSeCetl ? pridel : 0) };
 }
 
 // ---------- hlavní obrazovka ----------
@@ -195,10 +218,10 @@ const grid = $('grid'), panel = $('panel'), input = $('castka'), err = $('err');
 let tiles = [], podpis = '', otevrenaId = null;
 
 function dny() {
-  const d = new Date();
-  const n = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1; // včetně dneška
+  const d = new Date(), dnes = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const n = Math.round((zacatekObdobi(posunMesic(aktualniMesic(), 1)) - dnes) / 864e5); // včetně dneška
   const tvar = n === 1 ? 'den' : n >= 2 && n <= 4 ? 'dny' : 'dní';
-  $('days').innerHTML = `Do konce měsíce: <b>${n} ${tvar}</b>`;
+  $('days').innerHTML = `${denVyplaty() === 1 ? 'Do konce měsíce' : 'Do výplaty'}: <b>${n} ${tvar}</b>`;
 }
 
 function prekresli() {
@@ -302,7 +325,7 @@ undoBtn.addEventListener('click', () => { if (zpet) { const ops = zpet; zpet = n
 
 // ---------- menu a listy ----------
 const menu = $('menu'), menuBtn = $('menuBtn'), sheet = $('sheet'), sheetBody = $('sheetBody');
-let pohled = null, filtr = '', presunZ = '', koncept = null, konceptPuvodni = {};
+let pohled = null, filtr = '', presunZ = '', koncept = null, konceptPuvodni = {}, konceptStart = '';
 const NADPISY = {
   historie: 'Historie zápisů', presun: 'Přesunout mezi obálkami', zustatky: 'Opravit zůstatek',
   prehled: 'Přehled minulého měsíce', ucet: 'Kontrola proti účtu', obalky: 'Nastavení obálek', heslo: 'Změnit heslo',
@@ -332,6 +355,7 @@ function vykresliList() {
     prehled: htmlPrehled, ucet: htmlUcet, obalky: htmlObalky, heslo: htmlHeslo,
   })[pohled]();
   if (pohled === 'ucet') prepocitatUcet();
+  if (pohled === 'obalky') soucetPridelu();
 }
 
 const vyberObalek = (vybrana, prazdna) => (prazdna ? `<option value="">${prazdna}</option>` : '') +
@@ -352,6 +376,8 @@ function htmlHistorie() {
       ucinek = filtr === z.cil_id ? z.castka : filtr ? -z.castka : 0;
     } else if (z.typ === 'korekce') popis = 'Korekce zůstatku · ';
     popis += kdy + (autor ? ' · ' + esc(autor) : '');
+    const t = new Date(z.cas).getTime(), predNaplnenim = id => { const n = casNaplneni(obalkaPodle(id) || {}); return n !== null && t < n; };
+    if (predNaplnenim(z.obalka_id) && (!z.cil_id || predNaplnenim(z.cil_id))) popis += ' · před naplněním obálky, nepočítá se';
     if (ucinek > 0) trida = ' plus';
     const hodnota = ucinek === 0 ? `${kc(z.castka)} Kč` : `${kcZn(ucinek)} Kč`;
     const edit = z.typ === 'korekce'
@@ -391,9 +417,9 @@ function htmlZustatky() {
 
 function htmlPrehled() {
   const M = aktualniMesic(), P = posunMesic(M, -1);
-  const radky = aktivni().map(o => { const s = stavObalky(o, M); return [o, s.zacatek - s.pridel]; });
+  const radky = aktivni().map(o => [o, stavObalky(o, M).prenos]);
   const plus = radky.reduce((a, [, v]) => a + Math.max(0, v), 0), minus = radky.reduce((a, [, v]) => a + Math.min(0, v), 0);
-  return `<p class="hint">Stav obálek na konci měsíce ${mesicFmt.format(mesicDatum(P))}, před připsáním nových přídělů. Přebytek i mínus se přenáší dál.</p>
+  return `<p class="hint">Stav obálek na konci ${denVyplaty() === 1 ? 'měsíce' : 'období'} ${nazevObdobi(P)}, před připsáním nových přídělů. Přebytek i mínus se přenáší dál.</p>
   <div class="list">${radky.map(([o, v]) => `<div class="item"><div class="item-row"><span><b>${esc(o.nazev)}</b><small>${v < 0 ? 'v mínusu' : v > 0 ? 'zbylo' : 'vyčerpáno přesně'}</small></span><span class="val${v < 0 ? ' minus' : ''}">${kc(v)} Kč</span></div></div>`).join('')}</div>
   <p class="sum">Zbylo celkem <b>${cislo.format(plus)} Kč</b>${minus < 0 ? ` · v mínusu <b>${kc(minus)} Kč</b>` : ''}</p>
   ${minus < 0 ? '<p class="hint">Obálky v mínusu si půjčily od ostatních. Vyrovnej je přesunem z obálky, kde zbylo.</p>' : ''}
@@ -449,6 +475,7 @@ function htmlObalky() {
   if (!koncept) {
     koncept = [...data.obalky].sort((a, b) => (a.archivovana - b.archivovana) || a.poradi - b.poradi).map(o => ({ ...o }));
     konceptPuvodni = Object.fromEntries(koncept.map(o => [o.id, { ...o }]));
+    konceptStart = JSON.stringify(koncept);
   }
   const moznostiBarev = k => Object.entries(BARVY).map(([key, [n]]) => `<option value="${key}"${key === (k || 'seda') ? ' selected' : ''}>${n}</option>`).join('');
   const moznostiIkon = k => Object.entries(IKONY).map(([key, [n]]) => `<option value="${key}"${key === k ? ' selected' : ''}>${n}</option>`).join('');
@@ -461,11 +488,34 @@ function htmlObalky() {
         ? '<button class="btn plain small" type="button" data-akce="obnovit">Obnovit</button>'
         : '<button class="btn plain small" type="button" data-akce="nahoru" aria-label="Posunout výš">↑</button><button class="btn plain small" type="button" data-akce="dolu" aria-label="Posunout níž">↓</button><button class="btn plain small" type="button" data-akce="archivovat">Archivovat</button>'}</div>
     </div>`;
-  return `<p class="hint">Pořadí je i pořadí dlaždic. Archivovaná obálka zmizí z hlavní obrazovky, historie zůstane. Měsíční příděl je jediné místo, kde se příděl mění. Platí od tohoto měsíce dál, minulé měsíce zůstanou. Jednorázově přidat peníze jde Přesunem z jiné obálky nebo přes Opravit zůstatek.</p>
+  const D = denVyplaty(), dalsi = zacatekObdobi(posunMesic(aktualniMesic(), 1));
+  const moznostiDne = Array.from({ length: 31 }, (_, k) => `<option value="${k + 1}"${k + 1 === D ? ' selected' : ''}>${k + 1}.</option>`).join('');
+  const varovani = migrace === false ? `<p class="warnbox">Databáze ještě nemá poslední úpravu, takže nejde nastavit den výplaty ani naplnit obálky.
+    V Supabase otevři <b>SQL Editor</b>, vlož obsah souboru <b>supabase/migrace-vyplata.sql</b> z repozitáře a dej <b>Run</b>. Pak appku otevři znovu.</p>` : '';
+  return `${varovani}<div class="frow vyplata"><span><b>Měsíc začíná dnem</b><small>den výplaty · další období od ${denFmt.format(dalsi)}</small></span>
+    <select class="sel" id="denVyplaty" aria-label="Den, kterým začíná měsíc"${migrace === false ? ' disabled' : ''}>${moznostiDne}</select></div>
+  <p class="hint">Když obálce změníš měsíční příděl a uložíš, obálka se hned naplní na novou částku. Skutečný stav pak upravíš v Opravit zůstatek. Příděl se pak připisuje vždy v den výplaty a přebytek i mínus se přelévají dál. Pořadí je i pořadí dlaždic. Archivovaná obálka zmizí z hlavní obrazovky, historie zůstane.</p>
   <div class="list" id="karty">${koncept.map(karta).join('')}</div>
+  <div class="frow soucet"><span><b>Příděl všech obálek</b><small>měsíčně, bez archivovaných</small></span><span class="val" id="soucetPridelu"></span></div>
   <p class="err" id="ferr" hidden></p>
-  <div class="actions"><button class="btn plain" type="button" data-akce="pridat">Přidat obálku</button><button class="btn" type="button" data-akce="ulozit">Uložit změny</button></div>`;
+  <div class="actions"><button class="btn plain" type="button" data-akce="pridat">Přidat obálku</button><button class="btn" type="button" data-akce="ulozit">Uložit změny</button></div>
+  <div class="actions"><button class="btn plain wide" type="button" data-akce="naplnit"${migrace === false ? ' disabled' : ''}>Naplnit všechny obálky na příděl</button></div>`;
 }
+function soucetPridelu() {
+  const el = $('soucetPridelu'); if (!el || !koncept) return;
+  const v = koncept.filter(o => !o.archivovana).reduce((a, o) => { const n = parseKc(o.pridel); return a + (isNaN(n) ? 0 : n); }, 0);
+  el.textContent = `${cislo.format(v)} Kč`;
+}
+// Naplnění: obálka má od teď přesně svůj příděl, dřívější zápisy a příděly se do zůstatku nepočítají.
+const naplnRow = pridel => ({ naplneno: new Date().toISOString(), pocatecni: pridel });
+function naplnitVse() {
+  if (JSON.stringify(koncept) !== konceptStart) { $('ferr').textContent = 'Nejdřív ulož rozepsané změny.'; $('ferr').hidden = false; return; }
+  const seznam = aktivni();
+  if (!seznam.length || !confirm(`Naplnit všech ${seznam.length} obálek na jejich příděl? Současné zůstatky se nahradí přídělem, přebytky i mínusy zmizí.`)) return;
+  zmena(seznam.map(o => ({ a: 'update', t: 'obalky', match: { id: o.id }, row: naplnRow(o.pridel) })), 'Všechny obálky naplněny');
+  koncept = null; vykresliList();
+}
+
 function ulozitObalky() {
   const aktivniK = koncept.filter(o => !o.archivovana), archK = koncept.filter(o => o.archivovana);
   [...aktivniK, ...archK].forEach((o, i) => { o.poradi = i + 1; });
@@ -491,10 +541,12 @@ function ulozitObalky() {
         if (!radekPridelu(o.id, k)) ops.push({ a: 'upsert', t: 'pridely', row: { obalka_id: o.id, mesic: k, castka: puvodni.pridel } });
       }
     }
+    // nový příděl = obálka se hned naplní na novou částku (jen když databáze umí naplnění)
+    if ('pridel' in row && !o.archivovana && migrace !== false) Object.assign(row, naplnRow(o.pridel));
     if (Object.keys(row).length) ops.push({ a: 'update', t: 'obalky', match: { id: o.id }, row });
-    // příděl z nastavení platí i pro tento měsíc: srovnat uložený příděl měsíce, pokud se liší
-    const r = radekPridelu(o.id, M);
-    if (r && !o.archivovana && r.castka !== o.pridel) ops.push({ a: 'upsert', t: 'pridely', row: { obalka_id: o.id, mesic: M, castka: o.pridel } });
+    // příděl z nastavení platí od tohoto období dál: srovnat uložené příděly tohoto a už založených dalších období
+    if (!o.archivovana) data.pridely.filter(r => r.obalka_id === o.id && r.mesic >= M && r.castka !== o.pridel)
+      .forEach(r => ops.push({ a: 'upsert', t: 'pridely', row: { obalka_id: o.id, mesic: r.mesic, castka: o.pridel } }));
   }
   koncept = null; konceptPuvodni = {};
   if (!ops.length) { ukazToast('Beze změny', null); vykresliList(); return; }
@@ -526,6 +578,7 @@ sheetBody.addEventListener('click', e => {
     const i = Number(akce.closest('.ecard')?.dataset.i);
     const a = akce.dataset.akce;
     if (a === 'ulozit') { ulozitObalky(); return; }
+    if (a === 'naplnit') { naplnitVse(); return; }
     if (a === 'pridat') {
       const M = aktualniMesic();
       koncept.splice(koncept.filter(o => !o.archivovana).length, 0,
@@ -543,6 +596,11 @@ sheetBody.addEventListener('click', e => {
 
 sheetBody.addEventListener('change', e => {
   if (e.target.id === 'hFiltr') { filtr = e.target.value; vykresliList(); }
+  if (e.target.id === 'denVyplaty') {
+    const D = Number(e.target.value);
+    zmena([{ a: 'upsert', t: 'nastaveni', row: { id: 1, zacatek_mesice: D } }], `Měsíc teď začíná ${D}. dnem`);
+    const y = sheet.scrollTop; vykresliList(); sheet.scrollTop = y; // koncept zůstává, rozepsané změny nezmizí
+  }
   if (pohled === 'obalky' && e.target.dataset.f === 'barva') {
     koncept[Number(e.target.closest('.ecard').dataset.i)].barva = e.target.value;
     e.target.style.setProperty('--base', barvaHex(e.target.value));
@@ -554,7 +612,7 @@ sheetBody.addEventListener('change', e => {
 });
 sheetBody.addEventListener('input', e => {
   const f = $('ferr'); if (f) f.hidden = true;
-  if (pohled === 'obalky' && e.target.dataset.f) koncept[Number(e.target.closest('.ecard').dataset.i)][e.target.dataset.f] = e.target.value;
+  if (pohled === 'obalky' && e.target.dataset.f) { koncept[Number(e.target.closest('.ecard').dataset.i)][e.target.dataset.f] = e.target.value; soucetPridelu(); }
   if (e.target.closest('#hromadne')) {
     sheetBody.querySelectorAll('.frow .inp').forEach(inp => inp.closest('.frow').classList.toggle('changed', inp.value.trim() !== inp.dataset.puvodni));
   }
@@ -648,7 +706,7 @@ async function odhlasit() {
   if (outbox.length) { ukazToast('Nejdřív se musí odeslat neuložené změny. Připoj se k internetu.', null); return; }
   await sb.auth.signOut();
   ja = null; zeServeru = false; podpis = '';
-  data = { obalky: [], pridely: [], zapisy: [], clenove: [] }; ulozData();
+  data = prazdnaData(); ulozData(); migrace = null;
   if (kanal) { sb.removeChannel(kanal); kanal = null; }
   ukazLogin();
 }
